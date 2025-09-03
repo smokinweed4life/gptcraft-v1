@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>2D Survival Game</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #87CEEB; }
+  canvas { display: block; margin: 0 auto; background: #87CEEB; }
+  #info {
+    position: fixed; top: 10px; left: 10px; color: white; font-family: monospace;
+    background: rgba(0,0,0,0.5); padding: 5px 10px; border-radius: 5px;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="info"></div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const info = document.getElementById('info');
+
+  // Resize canvas
+  const WIDTH = 800;
+  const HEIGHT = 600;
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+
+  const TILE_SIZE = 32;
+  const WORLD_WIDTH = 50;
+  const WORLD_HEIGHT = 20;
+
+  // Blocks: 0 = air, 1 = dirt, 2 = grass, 3 = stone, 4 = wood
+  const BLOCK_COLORS = {
+    0: null,
+    1: '#654321',
+    2: '#228B22',
+    3: '#777777',
+    4: '#8B4513',
+  };
+
+  // Generate world: simple terrain with grass on top and dirt underneath, stone deeper
+  const world = [];
+  for(let y=0; y<WORLD_HEIGHT; y++) {
+    world[y] = [];
+    for(let x=0; x<WORLD_WIDTH; x++) {
+      if(y > 12) world[y][x] = 3; // stone
+      else if(y === 12) world[y][x] = 1; // dirt
+      else if(y === 11) world[y][x] = 2; // grass
+      else world[y][x] = 0; // air
+    }
+  }
+
+  // Player
+  const player = {
+    x: 5,
+    y: 10,
+    width: TILE_SIZE,
+    height: TILE_SIZE * 2,
+    health: 100,
+    hunger: 100,
+    inventory: { 1: 0, 2: 0, 3: 0, 4: 0 },
+    selectedBlock: 1,
+  };
+
+  // Controls
+  const keys = {};
+  window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+  window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+  // Gravity & velocity
+  let vy = 0;
+  const GRAVITY = 0.5;
+  const JUMP_POWER = -10;
+  const MOVE_SPEED = 3;
+
+  // Day night cycle
+  let time = 0; // 0 to 1 (day to night)
+  const DAY_LENGTH = 60 * 30; // 30 seconds per full day cycle
+
+  // Check if block is solid
+  function solidBlock(block) {
+    return block !== 0;
+  }
+
+  // Collision helper
+  function checkCollision(x, y) {
+    const tileX = Math.floor(x / TILE_SIZE);
+    const tileY = Math.floor(y / TILE_SIZE);
+    if(tileX < 0 || tileX >= WORLD_WIDTH || tileY < 0 || tileY >= WORLD_HEIGHT) return true;
+    return solidBlock(world[tileY][tileX]);
+  }
+
+  // Game Loop
+  function gameLoop() {
+    // Handle movement
+    if(keys['a']) {
+      if(!checkCollision(player.x - MOVE_SPEED, player.y + player.height - 1)) {
+        player.x -= MOVE_SPEED;
+      }
+    }
+    if(keys['d']) {
+      if(!checkCollision(player.x + player.width + MOVE_SPEED, player.y + player.height - 1)) {
+        player.x += MOVE_SPEED;
+      }
+    }
+    // Jump
+    if(keys['w']) {
+      // check if standing on ground
+      if(checkCollision(player.x + player.width / 2, player.y + player.height + 1)) {
+        vy = JUMP_POWER;
+      }
+    }
+
+    // Apply gravity
+    vy += GRAVITY;
+    let newY = player.y + vy;
+
+    if(vy > 0) {
+      // falling - check bottom collision
+      if(checkCollision(player.x + 1, newY + player.height) || checkCollision(player.x + player.width - 1, newY + player.height)) {
+        vy = 0;
+        player.y = Math.floor((newY + player.height) / TILE_SIZE) * TILE_SIZE - player.height;
+      } else {
+        player.y = newY;
+      }
+    } else if (vy < 0) {
+      // jumping - check top collision
+      if(checkCollision(player.x + 1, newY) || checkCollision(player.x + player.width - 1, newY)) {
+        vy = 0;
+        player.y = Math.floor(newY / TILE_SIZE + 1) * TILE_SIZE;
+      } else {
+        player.y = newY;
+      }
+    }
+
+    // Mining and placing blocks
+    // Use mouse click or keys to mine/place
+    // For simplicity, use mouse events
+
+    // Update hunger slowly
+    if(frameCount % 60 === 0) { // every second
+      player.hunger = Math.max(0, player.hunger - 1);
+      if(player.hunger === 0) {
+        player.health = Math.max(0, player.health - 1);
+      }
+    }
+
+    // Update time for day/night cycle
+    time += 1 / DAY_LENGTH;
+    if(time > 1) time = 0;
+
+    draw();
+
+    frameCount++;
+    if(player.health <= 0) {
+      alert("You died! Refresh to restart.");
+      return;
+    }
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  function draw() {
+    // Clear
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+    // Draw background (day/night)
+    const dayColor = [135, 206, 235];
+    const nightColor = [10, 10, 30];
+    const r = dayColor[0] * (1 - time) + nightColor[0] * time;
+    const g = dayColor[1] * (1 - time) + nightColor[1] * time;
+    const b = dayColor[2] * (1 - time) + nightColor[2] * time;
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Draw world blocks
+    for(let y=0; y<WORLD_HEIGHT; y++) {
+      for(let x=0; x<WORLD_WIDTH; x++) {
+        const block = world[y][x];
+        if(block === 0) continue;
+        ctx.fillStyle = BLOCK_COLORS[block];
+        ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        ctx.strokeStyle = '#333';
+        ctx.strokeRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+    }
+
+    // Draw player
+    ctx.fillStyle = '#FFD700'; // golden
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+    ctx.strokeStyle = '#000';
+    ctx.strokeRect(player.x, player.y, player.width, player.height);
+
+    // Draw HUD
+    info.innerHTML = `
+      Health: ${player.health} <br />
+      Hunger: ${player.hunger} <br />
+      Selected Block: ${player.selectedBlock} <br />
+      Inventory: Dirt(${player.inventory[1]}), Grass(${player.inventory[2]}), Stone(${player.inventory[3]}), Wood(${player.inventory[4]})
+    `;
+  }
+
+  // Mining / placing with mouse
+  canvas.addEventListener('mousedown', e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    const tileX = Math.floor(mx / TILE_SIZE);
+    const tileY = Math.floor(my / TILE_SIZE);
+
+    if(tileX < 0 || tileX >= WORLD_WIDTH || tileY < 0 || tileY >= WORLD_HEIGHT) return;
+
+    if(e.button === 0) {
+      // Left click: mine block if adjacent to player
+      if(isAdjacent(tileX, tileY)) {
+        const block = world[tileY][tileX];
+        if(block !== 0) {
+          player.inventory[block] = (player.inventory[block] || 0) + 1;
+          world[tileY][tileX] = 0;
+        }
+      }
+    } else if (e.button === 2) {
+      // Right click: place block if adjacent and have block in inventory
+      if(isAdjacent(tileX, tileY) && world[tileY][tileX] === 0 && player.inventory[player.selectedBlock] > 0) {
+        world[tileY][tileX] = player.selectedBlock;
+        player.inventory[player.selectedBlock]--;
+      }
+    }
+  });
+
+  // Prevent context menu on right click
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Check adjacency to player (within 1 block horizontally or vertically)
+  function isAdjacent(tx, ty) {
+    const px = Math.floor((player.x + player.width / 2) / TILE_SIZE);
+    const py = Math.floor((player.y + player.height) / TILE_SIZE);
+    return Math.abs(px - tx) <= 1 && Math.abs(py - ty) <= 1;
+  }
+
+  // Switch selected block with number keys 1-4
+  window.addEventListener('keydown', e => {
+    if('1234'.includes(e.key)) {
+      player.selectedBlock = parseInt(e.key);
+    }
+  });
+
+  let frameCount = 0;
+  gameLoop();
+})();
+</script>
+</body>
+</html>
